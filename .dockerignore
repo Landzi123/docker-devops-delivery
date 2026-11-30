@@ -1,0 +1,19 @@
+# Safety exclusions supplied by the starter (kept so any static check still finds them)
+.git
+.env
+.env.*
+*.env
+secrets
+.docker-auth
+.gh-auth
+
+# Allowlist: exclude everything, then re-include only what the runtime image needs.
+*
+!requirements.txt
+!wsgi.py
+!gunicorn.conf.py
+!app/
+
+# Never ship bytecode or caches, even inside allowed directories.
+**/__pycache__
+**/*.py[cod]
