@@ -7,7 +7,9 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SCRIPT_DIR/course-env.sh"
 # release.env supplies the immutable API digest; compose.yaml requires it.
-set -a; . "$APP_ROOT/release.env"; set +a
+if [[ -z "${DELIVERY_API_IMAGE:-}" ]]; then
+  set -a; . "$APP_ROOT/release.env"; set +a
+fi
 
 PROJECT="${PROJECT:-docker-delivery}"
 BASE_URL="${BASE_URL:-http://127.0.0.1:${COURSE_PROXY_PORT:-8080}}"
