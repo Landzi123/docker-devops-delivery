@@ -1,23 +1,25 @@
 name: docker-delivery
 
-# Same labels as TD3 so later labs can identify every object of this project.
+# Same labels on every object so later labs can identify this project.
 x-course-labels: &course-labels
-  course.lab: TD04
+  course.lab: TD05
   course.environment: course-lab
 
 services:
   postgres:
     image: postgres:16-alpine@sha256:1a66d744c1b459e13b05a8fca341da84cb63383e99ce262210efee5a319d4551
     labels: *course-labels
+    # Runs as the postgres user from the start: the data directory is already owned by UID 70.
+    user: "70:70"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-delivery}
       POSTGRES_USER: ${POSTGRES_USER:-delivery}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     volumes:
-      # Persistent data and the protected secret volume created in TD3.
+      # Documented exception: PostgreSQL needs a writable root and a writable data volume.
       - pgdata:/var/lib/postgresql/data
+      # Protected secret volume from TD3: owner 70, group 10001, mode 0440.
       - pgsecret:/run/secrets:ro
-      # Course-owned schema input, used only when the data volume is empty.
       - ./db/init/001-schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
     networks:
       - data
@@ -27,6 +29,10 @@ services:
     memswap_limit: 512m
     cpus: "1.0"
     pids_limit: 200
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -37,6 +43,8 @@ services:
   delivery-api:
     image: ${DELIVERY_API_IMAGE:?Set DELIVERY_API_IMAGE (source release.env first)}
     labels: *course-labels
+    user: "10001:10001"
+    read_only: true
     environment:
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-course-lab}
       DATABASE_HOST: postgres
@@ -45,7 +53,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-delivery}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     volumes:
+      # Read access through group 10001 (the file is 70:10001, mode 0440).
       - pgsecret:/run/secrets:ro
+    tmpfs:
+      # Narrow writable path: gunicorn worker heartbeat files (worker_tmp_dir).
+      - /tmp:size=64m,noexec,nosuid,nodev
     networks:
       - edge
       - data
@@ -53,14 +65,18 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
-    # Longer than gunicorn's graceful_timeout (25 s) so shutdown is never cut short.
+    # Longer than gunicorn's graceful_timeout (25 s).
     stop_grace_period: 30s
     mem_limit: 256m
     memswap_limit: 256m
     cpus: "0.5"
     pids_limit: 100
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
-      # Readiness (includes PostgreSQL), not just liveness: the proxy waits on this.
+      # Readiness (includes PostgreSQL): the proxy waits on this.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
       interval: 10s
       timeout: 5s
@@ -70,11 +86,18 @@ services:
   proxy:
     image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:8059701048a6cc7d64e8ab2812a44be70161bfa9ecfc01d69e95b8ff2a648705
     labels: *course-labels
+    user: "101:101"
+    read_only: true
     # The only host publication of the whole stack, on loopback only.
     ports:
       - "127.0.0.1:${COURSE_HTTP_PORT:-8080}:8080"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      # PID file (pid /tmp/nginx.pid in nginx.conf).
+      - /tmp:size=64m,noexec,nosuid,nodev
+      # nginx creates its client/proxy temp directories here at startup.
+      - /var/cache/nginx:size=16m,noexec,nosuid,nodev
     networks:
       - edge
     depends_on:
@@ -86,6 +109,10 @@ services:
     memswap_limit: 64m
     cpus: "0.25"
     pids_limit: 50
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
       interval: 10s
@@ -109,6 +136,3 @@ volumes:
   pgsecret:
     external: true
     name: docker-delivery_pgsecret
-
-# STUDENT-TASK(TD05): after reliable operation passes, prove the non-root,
-# read-only, capability, privilege and temporary-filesystem controls.
