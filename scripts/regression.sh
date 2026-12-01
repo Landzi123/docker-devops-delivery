@@ -15,6 +15,9 @@ EXPECTED_APPLICATION="${EXPECTED_APPLICATION:-delivery-api}"
 ITEM_NAME="${ITEM_NAME:-td03-api-synthetic}"
 
 # ---- required inputs (usage errors exit 2, checks exit 1) ----
+if [[ -z "${EXPECTED_GIT_SHA:-}" && -r "$APP_ROOT/evidence/TD02/git-sha.txt" ]]; then
+  EXPECTED_GIT_SHA="$(tr -d '[:space:]' < "$APP_ROOT/evidence/TD02/git-sha.txt")"
+fi
 : "${EXPECTED_GIT_SHA:?set EXPECTED_GIT_SHA to the full 40-character release SHA}"
 [[ "$EXPECTED_GIT_SHA" =~ ^[a-f0-9]{40}$ ]] \
   || { echo "EXPECTED_GIT_SHA must be a full lowercase 40-character Git SHA" >&2; exit 2; }
