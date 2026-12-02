@@ -9,7 +9,16 @@ cd "$APP_ROOT"
 COMPOSE_FILE="${1:-compose.yaml}"
 DOCKERFILE="${2:-Dockerfile}"
 
-model="$(docker compose --env-file .env.example -f "$COMPOSE_FILE" -p docker-delivery config --format json)" \
+if [[ ! -s release.env ]]; then
+  echo "FAIL  release.env with the recorded GHCR digest is required" >&2
+  exit 1
+fi
+
+# Keep scaffold defaults, but let the recorded immutable release override its placeholder.
+model="$(docker compose \
+  --env-file .env.example \
+  --env-file release.env \
+  -f "$COMPOSE_FILE" -p docker-delivery config --format json)" \
   || { echo "FAIL  the Compose file does not resolve" >&2; exit 1; }
 
 failures=0
