@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-# Base frozen by the course version manifest (approved digest only).
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:44ff437bba879d4941b710a369a8f19266aea34b29002807f0c487fabc9eec9b
+# Base pinned to the exact digest recorded in the version manifest.
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # ---------- Builder: hash-locked dependencies in a relocatable virtualenv ----------
 FROM ${PYTHON_IMAGE} AS builder
@@ -16,6 +16,8 @@ RUN /opt/venv/bin/pip install --require-hashes --no-deps -r requirements.txt
 
 # ---------- Runtime ----------
 FROM ${PYTHON_IMAGE}
+# The pinned upstream image predates the Debian security update for libzstd1.
+ARG ZSTD_PACKAGE_VERSION=1.5.7+dfsg-1+deb13u1
 ARG APP_VERSION=0.0.0-dev
 ARG GIT_SHA=unknown
 ARG SOURCE_URL=
@@ -34,6 +36,10 @@ ENV APP_VERSION=${APP_VERSION} \
 
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app
+
+RUN apt-get update \
+ && apt-get install --no-install-recommends --yes "libzstd1=${ZSTD_PACKAGE_VERSION}" \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /srv
